@@ -1,0 +1,9 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/schema/acl/capability.json",
+  "identifier": "default",
+  "description": "Default app permissions",
+  "windows": ["main"],
+  "permissions": [
+    "core:default"
+  ]
+}
