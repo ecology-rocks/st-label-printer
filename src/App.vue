@@ -85,16 +85,10 @@ const DEFAULT_CZ8S_HTML =
   '<p>Judge: <span data-hbs-field="JudgeName">{{JudgeName}}</span></p>'
 
   const DEFAULT_BHSTANDARD_HTML =
-  '<p><span data-hbs-field="Date">{{Date}}</span>' +
-  ' | Trial <span data-hbs-field="Trial">{{Trial}}</span>' +
-  ' | <span data-hbs-field="ClubName">{{ClubName}}</span></p>' +
-  '<p><strong><span data-hbs-field="CallName">{{CallName}}</span>' +
-  ' - <span data-hbs-field="Owners">{{Owners}}</span></strong></p>' +
-  '<p><span data-hbs-block="#if Score">{{#if Score}}</span>' +
-  ' Qualifying <span data-hbs-block="/if">{{/if}}</span>' +
-  ' (<span data-hbs-field="ActualClass">{{ActualClass}}</span>)</p>' +
-  '<p>{{Time}} | <span data-hbs-field="Score">{{Score}}</span> points</p>' +
-  '<p>Judge: <span data-hbs-field="JudgeName">{{JudgeName}}</span></p>'
+  '<p>{{Date}} | Trial {{Trial}} | {{ClubName}}<br>' +
+  '{{CallName}} - {{Owners}} <br>' +
+  '{{ActualClass}} {{ClassLevel}}: {{Time}}<br>' +
+  'Judge: {{JudgeName}}</p>'
 
   const DEFAULT_VOUCHER_HTML =
   '<p><span data-hbs-field="Date">{{Date}}</span>'
@@ -145,6 +139,8 @@ const selected = ref(new Set())
 
 const filterQNQ = ref('')
 const filterTrial = ref('')
+const filterActualClass = ref('')
+const filterClassLevel = ref('')
 const searchText = ref('')
 
 const labelWidth = ref(2.625)
@@ -171,6 +167,9 @@ const editor = useEditor({
     HbsBlock
   ],
   content: getInitialContent(),
+  editorProps: {
+    attributes: { spellcheck: 'false' }
+  },
   onCreate: ({ editor }) => { editorTemplate.value = htmlToTemplate(editor.getHTML()) },
   onUpdate: ({ editor }) => {
     editorTemplate.value = htmlToTemplate(editor.getHTML())
@@ -201,13 +200,43 @@ watch([labelWidth, labelHeight], ([w, h]) => {
 
 // ── Computed ──────────────────────────────────────────────────────────────────
 
+// Columns to show in the results table when the field is present in the loaded data,
+// in display order. "Registered Name" gets a narrower width since it's the least
+// useful field for picking labels (Call Name is what matters at the table).
+const TABLE_COLUMNS = [
+  { key: 'CallName',    label: 'Call Name',       class: 'col-call' },
+  { key: 'BHName',      label: 'Registered Name', class: 'col-name' },
+  { key: 'Owners',      label: 'Owner',           class: 'col-owner' },
+  { key: 'Trial',       label: 'Trial',           class: 'col-trial' },
+  { key: 'QNQ',         label: 'Result',          class: 'col-result' },
+  { key: 'Score',       label: 'Score',           class: 'col-score' },
+  { key: 'ActualClass', label: 'Class',           class: 'col-class' },
+  { key: 'ClassLevel',  label: 'Level',           class: 'col-level' },
+  { key: 'Placement',   label: 'Placement',       class: 'col-placement' },
+  { key: 'Time',        label: 'Time',            class: 'col-time' },
+]
+
 const availableFields = computed(() => {
   if (!records.value.length) return []
   return Object.keys(records.value[0])
 })
 
+const tableColumns = computed(() =>
+  TABLE_COLUMNS.filter(c => availableFields.value.includes(c.key))
+)
+
 const availableTrials = computed(() => {
   const set = new Set(records.value.map(r => String(r.Trial)))
+  return [...set].sort()
+})
+
+const availableActualClasses = computed(() => {
+  const set = new Set(records.value.map(r => r.ActualClass).filter(Boolean).map(String))
+  return [...set].sort()
+})
+
+const availableClassLevels = computed(() => {
+  const set = new Set(records.value.map(r => r.ClassLevel).filter(Boolean).map(String))
   return [...set].sort()
 })
 
@@ -219,6 +248,12 @@ const displayedRecords = computed(() => {
 
   if (filterTrial.value)
     list = list.filter(r => String(r.Trial) === filterTrial.value)
+
+  if (filterActualClass.value)
+    list = list.filter(r => String(r.ActualClass) === filterActualClass.value)
+
+  if (filterClassLevel.value)
+    list = list.filter(r => String(r.ClassLevel) === filterClassLevel.value)
 
   if (searchText.value.trim()) {
     const q = searchText.value.toLowerCase()
@@ -414,6 +449,8 @@ function onFileSelected(event) {
     selected.value = new Set()
     filterQNQ.value = ''
     filterTrial.value = ''
+    filterActualClass.value = ''
+    filterClassLevel.value = ''
     searchText.value = ''
     previewRecordIdx.value = 0
 
@@ -538,6 +575,20 @@ ${labelDivs}
             <option v-for="t in availableTrials" :key="t" :value="t">Trial {{ t }}</option>
           </select>
         </div>
+        <div class="filter-group" v-if="availableActualClasses.length">
+          <label>Class</label>
+          <select v-model="filterActualClass">
+            <option value="">All</option>
+            <option v-for="c in availableActualClasses" :key="c" :value="c">{{ c }}</option>
+          </select>
+        </div>
+        <div class="filter-group" v-if="availableClassLevels.length">
+          <label>Level</label>
+          <select v-model="filterClassLevel">
+            <option value="">All</option>
+            <option v-for="c in availableClassLevels" :key="c" :value="c">{{ c }}</option>
+          </select>
+        </div>
         <div class="filter-group filter-search">
           <label>Search</label>
           <input v-model="searchText" placeholder="Dog name, owner, reg #…" class="search-input" />
@@ -561,12 +612,7 @@ ${labelDivs}
                 <th class="col-check">
                   <input type="checkbox" :checked="allFilteredSelected" :indeterminate="someFilteredSelected" @change="toggleAllFiltered" />
                 </th>
-                <th class="col-call">Call Name</th>
-                <th class="col-name">Registered Name</th>
-                <th class="col-owner">Owner</th>
-                <th class="col-trial">Trial</th>
-                <th class="col-result">Result</th>
-                <th class="col-score">Score</th>
+                <th v-for="col in tableColumns" :key="col.key" :class="col.class">{{ col.label }}</th>
               </tr>
             </thead>
             <tbody>
@@ -576,15 +622,14 @@ ${labelDivs}
                 @click="toggleRecord(r)"
               >
                 <td class="col-check"><input type="checkbox" :checked="isSelected(r)" @click.stop @change="toggleRecord(r)" /></td>
-                <td class="col-call"><strong>{{ r.CallName }}</strong></td>
-                <td class="col-name">{{ r.BHName }}</td>
-                <td class="col-owner">{{ r.Owners }}</td>
-                <td class="col-trial">{{ r.Trial }}</td>
-                <td class="col-result"><span :class="['badge', `badge-${r.QNQ?.toLowerCase()}`]">{{ r.QNQ }}</span></td>
-                <td class="col-score">{{ r.Score }}</td>
+                <td v-for="col in tableColumns" :key="col.key" :class="col.class">
+                  <strong v-if="col.key === 'CallName'">{{ r[col.key] }}</strong>
+                  <span v-else-if="col.key === 'QNQ'" :class="['badge', `badge-${r.QNQ?.toLowerCase()}`]">{{ r.QNQ }}</span>
+                  <template v-else>{{ r[col.key] }}</template>
+                </td>
               </tr>
               <tr v-if="!displayedRecords.length">
-                <td colspan="7" class="empty-row">No records match the current filters.</td>
+                <td :colspan="tableColumns.length + 1" class="empty-row">No records match the current filters.</td>
               </tr>
             </tbody>
           </table>
@@ -739,11 +784,15 @@ ${labelDivs}
 .results-table td { padding: 6px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .col-check { width: 36px; text-align: center; }
 .col-call { width: 110px; }
-.col-name { min-width: 160px; }
+.col-name { width: 90px; }
 .col-owner { width: 140px; }
 .col-trial { width: 60px; text-align: center; }
 .col-result { width: 80px; text-align: center; }
 .col-score { width: 60px; text-align: center; }
+.col-class { width: 90px; }
+.col-level { width: 70px; text-align: center; }
+.col-placement { width: 80px; text-align: center; }
+.col-time { width: 70px; text-align: center; }
 .row { cursor: pointer; transition: background 0.08s; }
 .row:hover { background: #f8fafc; }
 .row-pass { background: #f0fdf4; }
